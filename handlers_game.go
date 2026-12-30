@@ -19,7 +19,7 @@ func (a *app) handleHint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.mu.Lock()
-	p, busy, fen := a.current, a.job.Busy, a.game.FEN()
+	p, busy, fen, outcome := a.current, a.job.Busy, a.game.FEN(), a.game.Outcome()
 	a.mu.Unlock()
 	if p == nil {
 		fail(w, fmt.Errorf("load a player first"))
@@ -30,19 +30,24 @@ func (a *app) handleHint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Mode == "drill" && in.Index >= 0 && in.Index < len(p.Puzzles) {
-		fen = p.Puzzles[in.Index].FEN
+		fen, outcome = p.Puzzles[in.Index].FEN, chess.NoOutcome
+	}
+	// A drawn game can still have legal moves, and its FEN does not show a draw by repetition.
+	if outcome != chess.NoOutcome {
+		writeJSON(w, map[string]string{"text": "Game finished Start a new game to continue", "move": ""})
+		return
 	}
 	g, err := gameAt(fen)
 	if err != nil {
 		fail(w, errBadDrill)
 		return
 	}
-	text, err := positionAdvice(p, g.Position(), a)
+	text, move, err := positionSuggestion(p, g.Position(), a)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, map[string]string{"text": shortText(text)})
+	writeJSON(w, map[string]string{"text": shortText(text), "move": move})
 }
 
 func (a *app) handleCoach(w http.ResponseWriter, r *http.Request) {
